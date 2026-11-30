@@ -18,6 +18,12 @@ uv run ruff format .
 # Run tests (tests/test_tui_smoke.py drives the real ChatApp headless via run_test() + Pilot)
 uv run pytest tests/
 
+# Typecheck the eval harness (CI runs this too)
+uv run pyright evals
+
+# Run an eval experiment (writes evals/results/<model>-<time>.jsonl)
+uv run python -m evals run --model qwen3.5:4b [--repeat 3]
+
 # Start SearXNG + Valkey (default)
 docker compose up -d
 
@@ -62,6 +68,12 @@ mixins/             → ChatApp behaviour split into focused mixins (all inherit
   mcp.py            → MCPMixin: /mcp-list, /mcp-reload, /mcp-add, /mcp-del
   session.py        → SessionMixin: /cd, /compact, /cls, /resume, /model, /rename, /nickname, /reload-config, /init-config
   streaming.py      → StreamingMixin: _send worker, _turn_sink (shared by all turn consumers), TTS playback (run_in_executor thread)
+evals/              → eval harness（UI-independent like core/; evals/ruff.toml bans Textual / widgets / mixins）
+  cli.py            → `python -m evals run`; main(argv, *, model_factory, out_dir, dataset) — model_factory is the test seam
+  harness.py        → run_trial: fresh Agent(cwd=sandbox, skills=False) + run_turn(persist="none"); EvalSettings pins max_tool_calls / num_ctx / think
+  dataset.py        → dataset YAML schema (pydantic) + fixture lookup (evals/fixtures/<name>/)
+  graders.py        → program graders (reason / expect_tools / forbid_tools / no_tool_errors / max_steps); Pass = all declared graders pass
+  dataset.yaml      → the dataset; results go to evals/results/ (gitignored)
 widgets/
   input.py          → HistoryInput, ChatAutoComplete, PromptSpinner (border_title spinner)
   center_tabs.py    → CenterTabs(TabbedContent): file tabs, close (unsaved confirm, “×” click), move, messages_for(tab_id) → ChatLog; calls before_close(tab_id) synchronously, posts ActiveChanged

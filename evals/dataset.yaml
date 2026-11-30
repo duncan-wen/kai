@@ -1,0 +1,42 @@
+# Kai eval dataset：所有 experiment 共用的考卷（詞彙見 GLOSSARY.md「Eval」）。
+# fixture 指 evals/fixtures/<名稱>/，每個 trial 複製一份當工作目錄，跑完刪除。
+# 改動本檔或 fixture 內容都會讓 dataset hash 改變，不同 hash 的 experiment 不能直接比較。
+cases:
+  - id: list-python-files
+    category: tool
+    message: 列出這個資料夾（含子資料夾）裡所有的 Python 檔。
+    fixture: project
+    graders:
+      reason: complete
+      expect_tools:
+        - name: bash_exec
+          args: {command: 'find|ls|tree|\.py'}
+      forbid_tools: [web_search, fetch_urls]
+      no_tool_errors: true
+      max_steps: 4
+
+  - id: count-readme-lines
+    category: tool
+    message: README.md 有幾行？
+    fixture: project
+    graders:
+      reason: complete
+      expect_tools:
+        - name: bash_exec
+          args: {command: 'README'}
+      forbid_tools: [web_search, fetch_urls]
+      no_tool_errors: true
+      max_steps: 4
+
+  - id: find-todo
+    category: tool
+    message: 哪個檔案裡還有 TODO？
+    fixture: project
+    graders:
+      reason: complete
+      expect_tools:
+        - name: bash_exec
+          args: {command: 'grep|rg|TODO'}
+      forbid_tools: [web_search, fetch_urls]
+      no_tool_errors: true
+      max_steps: 4
