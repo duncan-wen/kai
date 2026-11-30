@@ -134,7 +134,7 @@ Disabled servers use a `_` prefix in `mcp_servers.json` (e.g. `_playwright`, `_f
 | `DIFY_RERANK_PROVIDER` | `"xinference"` | Rerank model provider name in Dify |
 | `DIFY_RERANK_MODEL` | `""` | Rerank model name (empty = reranking disabled) |
 
-Config priority (highest → lowest): `cwd/.kai/config.json` > `~/.kai/config.json` > shell environment > `.env` > code defaults. A variable already set in the shell when kai starts (e.g. an `export` in `~/.bashrc`) always beats `.env`, at startup and on `/reload-config` alike; when the two values differ kai logs a warning naming the variable. Use `/init-config` to export current values and `/reload-config` to hot-apply changes. Only put API keys in `.env`; all other tuning belongs in `.kai/config.json`. Change hardcoded defaults in `core/config.py`; per-model context windows in `core/models.py`.
+Config priority (highest → lowest): `cwd/.kai/config.json` > `~/.kai/config.json` > shell environment > `.env` > code defaults. A variable already set in the shell when kai starts (e.g. an `export` in `~/.bashrc`) always beats `.env`, at startup and on `/reload-config` alike; when the two values differ kai logs a warning naming the variable. The two `config.json` layers are applied only by the TUI (`app.py` at startup and `/reload-config`); importing `core.config` reads just the shell environment and `.env`, which `evals/` relies on to pin its settings. Use `/init-config` to export current values and `/reload-config` to hot-apply changes. Only put API keys in `.env`; all other tuning belongs in `.kai/config.json`. Change hardcoded defaults in `core/config.py`; per-model context windows in `core/models.py`.
 
 ## SearXNG
 
