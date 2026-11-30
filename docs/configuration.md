@@ -25,7 +25,7 @@ Each agent directory contains a `config.json`. All fields:
 | 變數 | 展開為 |
 |------|--------|
 | `{AGENT_DIR}` | agent 目錄的絕對路徑 |
-| `{CWD}` | 目前工作目錄 |
+| `{CWD}` | agent 的工作目錄（建立 `Agent(cwd=...)` 時指定；未指定則為目前 process 工作目錄） |
 | `{DATE}` | 今天日期 `YYYY-MM-DD` |
 | `{{include:filename}}` | 載入 `<agent_dir>/filename` 的文字內容 |
 

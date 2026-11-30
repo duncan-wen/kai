@@ -53,7 +53,7 @@ tool 的中間步驟（呼叫、回傳）只存在當輪 `messages`，結束後�
 | 變數 | 展開為 |
 |------|--------|
 | `{AGENT_DIR}` | agent 目錄絕對路徑 |
-| `{CWD}` | 目前工作目錄 |
+| `{CWD}` | agent 的工作目錄（建立 `Agent(cwd=...)` 時指定；未指定則為目前 process 工作目錄） |
 | `{DATE}` | 今天日期 `YYYY-MM-DD` |
 | `{{include:filename}}` | 載入 `<agent_dir>/filename` 全文 |
 

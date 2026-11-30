@@ -1,5 +1,6 @@
 import asyncio
 import re
+from pathlib import Path
 
 from loguru import logger
 
@@ -39,8 +40,13 @@ def clean_thinking(text: str) -> str:
     return CLEAN_PATTERN.sub("", text)
 
 
-async def bash_exec(command: str, timeout: int = 0) -> ToolResult:
-    """執行 bash 指令，回傳結構化結果（stdout + stderr 與 exit code）。"""
+async def bash_exec(
+    command: str, timeout: int = 0, cwd: "str | Path | None" = None
+) -> ToolResult:
+    """執行 bash 指令，回傳結構化結果（stdout + stderr 與 exit code）。
+
+    ``cwd`` 指定子程序的工作目錄；None 表示沿用 process cwd。
+    """
     t = timeout or _cfg.BASH_TIMEOUT
 
     async def _collect(reader: asyncio.StreamReader, chunks: list[bytes]) -> None:
@@ -58,6 +64,7 @@ async def bash_exec(command: str, timeout: int = 0) -> ToolResult:
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             stdin=asyncio.subprocess.DEVNULL,
+            cwd=cwd,
         )
         out_chunks: list[bytes] = []
         err_chunks: list[bytes] = []
