@@ -24,6 +24,9 @@ uv run pyright evals
 # Run an eval experiment (writes evals/results/<model>-<time>.jsonl)
 uv run python -m evals run --model qwen3.5:4b [--repeat 3]
 
+# Compare each model's latest experiment (same dataset hash only) → prints + writes docs/eval/results.md
+uv run python -m evals report
+
 # Start SearXNG + Valkey (default)
 docker compose up -d
 
@@ -69,9 +72,10 @@ mixins/             → ChatApp behaviour split into focused mixins (all inherit
   session.py        → SessionMixin: /cd, /compact, /cls, /resume, /model, /rename, /nickname, /reload-config, /init-config
   streaming.py      → StreamingMixin: _send worker, _turn_sink (shared by all turn consumers), TTS playback (run_in_executor thread)
 evals/              → eval harness（UI-independent like core/; evals/ruff.toml bans Textual / widgets / mixins）
-  cli.py            → `python -m evals run`; main(argv, *, model_factory, out_dir, dataset) — model_factory is the test seam
+  cli.py            → `python -m evals run|report`; main(argv, *, model_factory, out_dir, dataset, report_path) — model_factory is the test seam
   harness.py        → run_trial: fresh Agent(cwd=sandbox, skills=False) + run_turn(persist="none"); EvalSettings pins max_tool_calls / num_ctx / think
   dataset.py        → dataset YAML schema (pydantic) + fixture lookup (evals/fixtures/<name>/)
+  report.py         → `report`: latest experiment per model → Markdown 比較表; excludes other dataset hashes with a warning
   graders.py        → program graders (reason / expect_tools / forbid_tools / no_tool_errors / max_steps); Pass = all declared graders pass
   dataset.yaml      → the dataset; results go to evals/results/ (gitignored)
 widgets/

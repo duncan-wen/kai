@@ -368,3 +368,149 @@ def test_header_records_env_derived_settings(tmp_path, monkeypatch):
 
     assert header["env_settings"]["temperature"] == 0.3
     assert {"top_k", "top_p", "bash_timeout", "username"} <= set(header["env_settings"])
+
+
+# ── report ───────────────────────────────────────────────────────────────
+
+THREE_CASES = """
+cases:
+  - id: t1
+    category: tool
+    message: 嗨
+    graders: {reason: complete}
+  - id: t2
+    category: tool
+    message: 你好
+    graders: {reason: complete}
+  - id: n1
+    category: no_tool
+    message: 哈囉
+    graders: {reason: complete}
+"""
+
+PASS = reply("嗨", gen_tokens=10, prompt_tokens=100)
+FAIL = reply("<next>還有嗎</next>", gen_tokens=50, prompt_tokens=100)
+ERROR = RuntimeError("模型掛了")
+
+
+def trial_by_trial(*items: Scripted | BaseException) -> Callable[[str], FakeModel]:
+    """第 i 個 trial 拿到 items[i]（cases 依序、每題 trial 依序）。"""
+    queue = list(items)
+    return lambda _model: FakeModel([queue.pop(0)])
+
+
+def run_model(
+    tmp_path: Path,
+    dataset: Path,
+    model: str,
+    factory: Callable[[str], FakeModel],
+    repeat: int = 3,
+) -> None:
+    code = main(
+        ["run", "--model", model, "--repeat", str(repeat)],
+        model_factory=factory,
+        out_dir=tmp_path / "out",
+        dataset=dataset,
+    )
+    assert code == 0
+
+
+def report(tmp_path: Path, dataset: Path, capsys) -> tuple[dict[str, dict], str]:
+    """跑 report，回傳 {模型: {欄名: 儲存格}} 與 stderr；並確認終端機與檔案內容相同。"""
+    capsys.readouterr()
+    md_path = tmp_path / "docs" / "results.md"
+    code = main(
+        ["report"], out_dir=tmp_path / "out", dataset=dataset, report_path=md_path
+    )
+    out, err = capsys.readouterr()
+    assert code == 0
+    markdown = md_path.read_text(encoding="utf-8")
+    assert markdown.strip() in out
+    rows = [
+        [c.strip() for c in line.strip().strip("|").split("|")]
+        for line in markdown.splitlines()
+        if line.startswith("|")
+    ]
+    header, _sep, *body = rows
+    return {row[0]: dict(zip(header, row)) for row in body}, err
+
+
+def test_report_compares_models_side_by_side(tmp_path, capsys):
+    dataset = write_dataset(tmp_path, THREE_CASES)
+    # t1: P P P；t2: P F E；n1: P P F
+    run_model(
+        tmp_path,
+        dataset,
+        "qwen3.5:4b",
+        trial_by_trial(PASS, PASS, PASS, PASS, FAIL, ERROR, PASS, PASS, FAIL),
+    )
+    run_model(tmp_path, dataset, "deepseek-flash", trial_by_trial(*[PASS] * 9))
+
+    table, err = report(tmp_path, dataset, capsys)
+
+    qwen, deepseek = table["qwen3.5:4b"], table["deepseek-flash"]
+    assert qwen["成功率"] == "67% (6/9)"
+    assert qwen["pass^3"] == "33% (1/3)"
+    assert qwen["工具"] == "67% (4/6)"
+    assert qwen["不該用工具"] == "67% (2/3)"
+    assert qwen["委派路由"] == "—"
+    assert qwen["校稿"] == "—"
+    # 出錯的 trial 沒有 token 數，不列入平均：(6×110 + 2×150) / 8
+    assert qwen["平均 tokens"] == "120"
+    assert qwen["錯誤數"] == "1"
+    assert deepseek["成功率"] == "100% (9/9)"
+    assert deepseek["pass^3"] == "100% (3/3)"
+    assert deepseek["平均 tokens"] == "110"
+    assert deepseek["錯誤數"] == "0"
+    assert err == ""
+
+
+def test_report_uses_only_the_latest_experiment_per_model(tmp_path, capsys):
+    dataset = write_dataset(tmp_path, THREE_CASES)
+    run_model(tmp_path, dataset, MODEL, trial_by_trial(*[FAIL] * 3), repeat=1)
+    run_model(tmp_path, dataset, MODEL, trial_by_trial(PASS, PASS, FAIL), repeat=1)
+
+    table, _ = report(tmp_path, dataset, capsys)
+
+    assert list(table) == [MODEL]
+    assert table[MODEL]["成功率"] == "67% (2/3)"
+    assert table[MODEL]["pass^1"] == "67% (2/3)"
+
+
+def test_report_warns_and_excludes_other_dataset_hash(tmp_path, capsys):
+    dataset = write_dataset(tmp_path, THREE_CASES)
+    run_model(
+        tmp_path, dataset, "deepseek-flash", trial_by_trial(*[PASS] * 3), repeat=1
+    )
+    dataset.write_text(dataset.read_text().replace("哈囉", "早安"), encoding="utf-8")
+    run_model(tmp_path, dataset, MODEL, trial_by_trial(*[PASS] * 3), repeat=1)
+
+    table, err = report(tmp_path, dataset, capsys)
+
+    assert list(table) == [MODEL]
+    assert "deepseek-flash" in err and "dataset hash" in err
+
+
+def test_report_averages_response_time(tmp_path, capsys):
+    import time
+
+    dataset = write_dataset(tmp_path, ONE_CASE)
+    slow = reply("嗨", on_start=lambda: time.sleep(0.3))
+    run_model(tmp_path, dataset, MODEL, trial_by_trial(slow, slow), repeat=2)
+
+    table, _ = report(tmp_path, dataset, capsys)
+
+    seconds = float(table[MODEL]["平均回應時間"].removesuffix("s"))
+    assert 0.3 <= seconds < 1.0
+
+
+def test_report_without_experiments_fails_and_writes_nothing(tmp_path):
+    dataset = write_dataset(tmp_path, ONE_CASE)
+    md_path = tmp_path / "results.md"
+
+    code = main(
+        ["report"], out_dir=tmp_path / "out", dataset=dataset, report_path=md_path
+    )
+
+    assert code == 1
+    assert not md_path.exists()

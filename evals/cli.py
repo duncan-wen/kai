@@ -17,6 +17,7 @@ from core import config as _cfg
 from core.models import REGISTRY, get_profile
 
 from .dataset import Dataset, fixture_dir, load_dataset
+from .report import build_report
 from .harness import (
     EvalSettings,
     ModelFactory,
@@ -29,6 +30,7 @@ from .harness import (
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATASET = Path(__file__).resolve().parent / "dataset.yaml"
 DEFAULT_OUT_DIR = Path(__file__).resolve().parent / "results"
+DEFAULT_REPORT = _REPO_ROOT / "docs" / "eval" / "results.md"
 
 
 def dataset_hash(path: Path, dataset: Dataset) -> str:
@@ -99,7 +101,8 @@ def _header(
         # 沒有釘住、跟著 .env / 環境變數走的設定：只記錄，比較 experiment 時用來看差異
         "env_settings": env_settings(),
         "repeat": repeat,
-        "started_at": started.isoformat(timespec="seconds"),
+        # 微秒：同一模型連跑時 report 才分得出哪個 experiment 最新
+        "started_at": started.isoformat(timespec="microseconds"),
     }
 
 
@@ -110,6 +113,10 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("--model", required=True, help="core/models.py 的 REGISTRY 名稱")
     run.add_argument(
         "--repeat", type=int, default=3, help="每個 eval case 跑幾個 trial（預設 3）"
+    )
+    sub.add_parser(
+        "report",
+        help="每個模型最新的 experiment 並排成比較表，寫入 docs/eval/results.md",
     )
     return parser
 
@@ -144,8 +151,15 @@ async def _run_experiment(
 
 
 def _out_path(out_dir: Path, model: str, started: datetime) -> Path:
+    """同一秒內同模型已有 experiment 時加序號，不 append 到別人的檔案。"""
     safe = re.sub(r"[^A-Za-z0-9._-]", "_", model)
-    return out_dir / f"{safe}-{started.strftime('%Y%m%d-%H%M%S')}.jsonl"
+    stem = f"{safe}-{started.strftime('%Y%m%d-%H%M%S')}"
+    path = out_dir / f"{stem}.jsonl"
+    n = 1
+    while path.exists():
+        path = out_dir / f"{stem}-{n}.jsonl"
+        n += 1
+    return path
 
 
 def main(
@@ -154,9 +168,54 @@ def main(
     model_factory: ModelFactory | None = None,
     out_dir: Path | None = None,
     dataset: Path | None = None,
+    report_path: Path | None = None,
 ) -> int:
-    """CLI 進入點。`model_factory(model_name) -> ModelStream` 是測試 seam；None 時接真模型。"""
+    """CLI 進入點。`model_factory(model_name) -> ModelStream` 是測試 seam；None 時接真模型。
+
+    `out_dir` 是 experiment 目錄（run 寫入、report 讀取）；`report_path` 是比較表輸出檔。
+    """
     args = _parser().parse_args(argv)
+    if args.command == "report":
+        return _report(
+            dataset or DEFAULT_DATASET,
+            out_dir or DEFAULT_OUT_DIR,
+            report_path or DEFAULT_REPORT,
+        )
+    return _run(args, model_factory, out_dir, dataset)
+
+
+def _load(dataset_path: Path) -> Dataset | None:
+    try:
+        return load_dataset(dataset_path)
+    except (OSError, ValueError) as e:
+        print(f"讀取 dataset 失敗：{e}", file=sys.stderr)
+        return None
+
+
+def _report(dataset_path: Path, results_dir: Path, report_path: Path) -> int:
+    dataset_path = dataset_path.resolve()
+    data = _load(dataset_path)
+    if data is None:
+        return 2
+    report = build_report(results_dir, dataset_hash(dataset_path, data))
+    if report is None:
+        print(f"{results_dir} 沒有可並排的 experiment", file=sys.stderr)
+        return 1
+    for w in report.warnings:
+        print(f"警告：{w}", file=sys.stderr)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report_path.write_text(report.markdown, encoding="utf-8")
+    print(report.markdown)
+    print(f"比較表寫入 {report_path}")
+    return 0
+
+
+def _run(
+    args: argparse.Namespace,
+    model_factory: ModelFactory | None,
+    out_dir: Path | None,
+    dataset: Path | None,
+) -> int:
     if args.model not in REGISTRY:
         print(f"未知模型：{args.model}（可用：{', '.join(REGISTRY)}）", file=sys.stderr)
         return 2
@@ -164,10 +223,8 @@ def main(
         print("--repeat 至少要 1", file=sys.stderr)
         return 2
     dataset_path = (dataset or DEFAULT_DATASET).resolve()
-    try:
-        data = load_dataset(dataset_path)
-    except (OSError, ValueError) as e:
-        print(f"讀取 dataset 失敗：{e}", file=sys.stderr)
+    data = _load(dataset_path)
+    if data is None:
         return 2
 
     settings = default_settings(args.model)
