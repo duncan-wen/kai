@@ -135,7 +135,7 @@ def _slugify(name: str) -> str:
 
 def local_agents_dir() -> Path:
     """cwd/agents/（專案專屬，可 commit）。"""
-    d = Path.cwd() / "agents"
+    d = Path.cwd() / "agents"  # noqa: TID251 — 分身目錄屬 TUI；eval 用 fixture 分身
     d.mkdir(exist_ok=True)
     return d
 
@@ -168,7 +168,7 @@ def list_agents() -> list[dict[str, Any]]:
     """
     result = []
     for scope, base in (
-        ("local", Path.cwd() / "agents"),
+        ("local", Path.cwd() / "agents"),  # noqa: TID251 — 分身目錄屬 TUI；eval 用 fixture 分身
         ("global", GLOBAL_AGENTS_DIR),
     ):
         if not base.exists():
@@ -260,7 +260,7 @@ def find_agent_dir(name: str) -> Path:
 
     bases: list[Path] = []
     if scope == "local" or scope is None:
-        bases.append(Path.cwd() / "agents")
+        bases.append(Path.cwd() / "agents")  # noqa: TID251 — 分身目錄屬 TUI；eval 用 fixture 分身
     if scope == "global" or scope is None:
         bases.append(GLOBAL_AGENTS_DIR)
 

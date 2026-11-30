@@ -37,7 +37,7 @@ class Skill:
 
 def local_skills_dir() -> Path:
     """``<cwd>/.kai/skills/``（專案專屬，可 commit）。"""
-    return Path.cwd() / ".kai" / "skills"
+    return Path.cwd() / ".kai" / "skills"  # noqa: TID251 — 待改：skills index 會進 system prompt（見 #18 留言）
 
 
 def global_skills_dir() -> Path:

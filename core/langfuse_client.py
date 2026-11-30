@@ -26,7 +26,7 @@ _client: Any = None
 _checked: bool = False
 
 
-def get_langfuse():
+def get_langfuse() -> Any:
     """lazy 初始化 Langfuse client；未設憑證或初始化失敗回傳 None。
 
     於第一次呼叫時才 import langfuse（在 config 已 load_dotenv 之後），

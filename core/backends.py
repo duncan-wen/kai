@@ -207,7 +207,7 @@ class ToolCallAccumulator:
 # ── Langfuse helpers ──────────────────────────────────────────────────────────
 
 
-def _usage_details(usage, cache_hit: "int | None" = None) -> "dict | None":
+def _usage_details(usage: Any, cache_hit: "int | None" = None) -> "dict | None":
     """把 (output, input) tokens 轉成 Langfuse usage_details。
 
     Langfuse 的 usage key 是互斥的 bucket：供應商回報的 prompt tokens 含 cache 命中，

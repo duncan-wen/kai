@@ -413,7 +413,7 @@ class Agent:
     @property
     def work_dir(self) -> Path:
         """工作目錄：建立時指定的 cwd，沒指定就是當下的 process cwd。"""
-        return self._cwd if self._cwd else Path(os.getcwd())
+        return self._cwd if self._cwd else Path(os.getcwd())  # noqa: TID251 — work_dir 唯一的 fallback
 
     @property
     def history_file(self) -> Path:
@@ -480,7 +480,7 @@ class Agent:
             self.history = system + rest
             logger.debug(f"歷史 rotate，保留 {len(rest)} 則")
 
-    def reset_history(self):
+    def reset_history(self) -> None:
         """切換工作目錄後清空並重新載入新 cwd 的 history.json。"""
         self.history = []
         self._rebuild_system_prompt()

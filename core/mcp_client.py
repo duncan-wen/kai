@@ -63,7 +63,7 @@ class MCPClient:
             counts[server] = counts.get(server, 0) + 1
         return counts
 
-    async def start(self):
+    async def start(self) -> None:
         await self._stack.__aenter__()
         for server_name, cfg in self._servers.items():
             if server_name.startswith("_"):
@@ -130,7 +130,7 @@ class MCPClient:
                         f"MCP [{server_name}] 連線失敗：{type(cause).__name__}: {cause}"
                     )
 
-    async def stop(self):
+    async def stop(self) -> None:
         await self._stack.aclose()
 
     def force_kill(self) -> None:

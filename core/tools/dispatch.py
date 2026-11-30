@@ -1,4 +1,4 @@
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from loguru import logger
 from pydantic import ValidationError
@@ -32,7 +32,7 @@ OPEN_AGENT_TOOL = {
 }
 
 
-def _mask_args(raw) -> dict:
+def _mask_args(raw: Any) -> Any:
     """遮罩敏感欄位，避免把 API key / token 等寫進追蹤。"""
     if not isinstance(raw, dict):
         return raw
@@ -47,7 +47,7 @@ def _mask_args(raw) -> dict:
     return masked
 
 
-def _record_result(obs, tr: ToolResult) -> None:
+def _record_result(obs: Any, tr: ToolResult) -> None:
     """把工具結果寫回 Langfuse observation；失敗時標 level=ERROR，才能在 UI 篩出錯誤。"""
     if obs is None:
         return
@@ -95,7 +95,9 @@ async def run_tool(
         return tr
 
 
-async def _dispatch(fn_name: str, raw: dict, tools_map: dict, mcp_client) -> ToolResult:
+async def _dispatch(
+    fn_name: str, raw: dict, tools_map: dict, mcp_client: "MCPClient | None"
+) -> ToolResult:
     """實際分發邏輯（不含追蹤）。
 
     錯誤一律以結構化旗標回報，不再依賴輸出字串內容。
