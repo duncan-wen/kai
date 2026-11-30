@@ -119,3 +119,26 @@ def test_without_cwd_agent_follows_process_cwd(tmp_path, monkeypatch):
     sent_system = fake.calls[0].messages[0]["content"]
     assert f"在 {work}" in sent_system
     assert tools[0].result.output == str(work)
+
+
+def _skill_dir(base: Path) -> None:
+    d = base / "demo-skill"
+    d.mkdir(parents=True)
+    (d / "SKILL.md").write_text(
+        "---\nname: demo-skill\ndescription: 示範技能\n---\n# 步驟\n", encoding="utf-8"
+    )
+
+
+def test_skills_disabled_agent_hides_skill_index_and_tools(tmp_path, monkeypatch):
+    import core.skills as skills
+
+    _skill_dir(tmp_path / "skills")
+    monkeypatch.setattr(skills, "local_skills_dir", lambda: tmp_path / "skills")
+    on = make(tmp_path)
+    off = make(tmp_path, skills=False)
+
+    assert "demo-skill" in sent_system_prompt(on)
+    assert "demo-skill" not in sent_system_prompt(off)
+    names = {t["function"]["name"] for t in off.tool_schemas()}
+    assert "use_skill" not in names and "list_skills" not in names
+    assert "use_skill" not in off.tools_map

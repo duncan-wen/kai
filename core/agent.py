@@ -60,6 +60,7 @@ class Agent:
         agent_dir: "Path | None" = None,
         system_prompt: str | None = None,
         cwd: "Path | None" = None,
+        skills: bool = True,
     ):
         self.profile: ModelProfile = get_profile(model)
         self.history: list[dict] = []
@@ -69,9 +70,12 @@ class Agent:
             "fetch_urls": fetch_urls,
             "bash_exec": self._bash_in_work_dir,
             "dify_retrieve": dify_retrieve,
-            "use_skill": use_skill,
-            "list_skills": list_skills,
         }
+        # skills：False 時不掃 skill 目錄（eval 用，避免本機 skills 改變 system prompt 與工具清單）
+        self._skills_enabled: bool = skills
+        if skills:
+            self.tools_map["use_skill"] = use_skill
+            self.tools_map["list_skills"] = list_skills
         self.datasets: list[
             str
         ] = []  # 此 agent 可查的 Dify KB ID 清單（空 = 不啟用 RAG）
@@ -137,7 +141,7 @@ class Agent:
         """重建 history[0] system message（日期、cwd、MCP context 每次都可能變）。
         若有 _custom_system_prompt（agent factory 建立的 agent），直接使用，不走通用邏輯。
         """
-        skills_idx = skills_index_text()
+        skills_idx = skills_index_text() if self._skills_enabled else ""
         if self._custom_system_prompt is not None:
             notes_root = self._notes_root
             notes_path = notes_root / "notes.md"
@@ -333,7 +337,7 @@ class Agent:
                 tools.append(OPEN_AGENT_TOOL)
             if _cfg.DIFY_API_KEY and self.datasets:
                 tools.append(DIFY_RETRIEVE_TOOL)
-            if discover_skills():
+            if self._skills_enabled and discover_skills():
                 tools.extend([USE_SKILL_TOOL, LIST_SKILLS_TOOL])
         if self.mcp_client:
             tools.extend(self.mcp_client.tools)
