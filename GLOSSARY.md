@@ -54,6 +54,10 @@ _Avoid_：generate-response、answer、output（指最終回覆時）
 一道固定的測驗題：給 Agent 的 user 訊息、它所在的固定環境，以及判定是否通過的標準。
 _Avoid_：test case、task、題目（指程式概念時）
 
+**類別**：
+eval case 的分類，固定四種：`tool`（工具使用）、`routing`（委派路由）、`proofread`（校稿）、`no_tool`（不該用工具）。以 `evals/dataset.py` 的 `Category` 為準。
+_Avoid_：delegation（指類別時）
+
 **Dataset**：
 一組 eval case 的集合，是所有 experiment 共用的同一份考卷。
 _Avoid_：benchmark、test suite
