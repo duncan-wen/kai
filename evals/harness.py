@@ -29,6 +29,7 @@ from core.turn import Done, ToolEvent, TurnEvent, TurnRequest, run_turn
 
 from .dataset import EvalCase, fixture_dir
 from .graders import ToolCallRecord, TrialOutcome, grade, passed
+from .records import Tokens, ToolCallLog, TrialError, TrialRecord
 
 ModelFactory = Callable[[str], ModelStream]
 
@@ -104,33 +105,32 @@ class TrialResult:
     def passed(self) -> bool:
         return passed(self.scores)
 
-    def to_json(self) -> dict:
+    def to_record(self) -> TrialRecord:
         usage = self.done.stats.usage
         error = self.done.error
-        return {
-            "kind": "trial",
-            "case_id": self.case.id,
-            "category": self.case.category,
-            "trial": self.trial,
-            "reason": self.done.reason,
-            "reply": self.done.reply,
-            "tool_calls": [
-                {
-                    "name": c.name,
-                    "args": c.args,
-                    "is_error": c.is_error,
-                    "exit_code": c.exit_code,
-                    "output": c.output[:OUTPUT_PREVIEW],
-                }
+        return TrialRecord(
+            case_id=self.case.id,
+            category=self.case.category,
+            trial=self.trial,
+            reason=self.done.reason,
+            reply=self.done.reply,
+            tool_calls=[
+                ToolCallLog(
+                    name=c.name,
+                    args=c.args,
+                    is_error=c.is_error,
+                    exit_code=c.exit_code,
+                    output=c.output[:OUTPUT_PREVIEW],
+                )
                 for c in self.outcome.tool_calls
             ],
-            "steps": self.outcome.steps,
-            "elapsed": self.done.stats.elapsed,
-            "tokens": {"gen": usage.gen_tokens, "prompt": usage.prompt_tokens},
-            "error": {"kind": error.kind, "message": error.message} if error else None,
-            "scores": self.scores,
-            "pass": self.passed,
-        }
+            steps=self.outcome.steps,
+            elapsed=self.done.stats.elapsed,
+            tokens=Tokens(gen=usage.gen_tokens, prompt=usage.prompt_tokens),
+            error=TrialError(kind=error.kind, message=error.message) if error else None,
+            scores=self.scores,
+            passed=self.passed,
+        )
 
 
 def _prepare_sandbox(root: Path, fixture: Path | None) -> Path:

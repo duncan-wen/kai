@@ -5,14 +5,13 @@
 
 from __future__ import annotations
 
-import json
 from collections import defaultdict
 from dataclasses import dataclass
-from datetime import datetime
 from pathlib import Path
 from typing import get_args
 
 from .dataset import Category
+from .records import ExperimentHeader, TrialRecord, read_experiment
 
 # 比較表的類別欄名（順序即欄位順序）
 CATEGORY_LABELS: dict[str, str] = {
@@ -29,39 +28,16 @@ EMPTY = "—"
 @dataclass(frozen=True)
 class Experiment:
     path: Path
-    header: dict
-    trials: list[dict]
+    header: ExperimentHeader
+    trials: list[TrialRecord]
 
     @property
     def model(self) -> str:
-        return self.header["model"]
-
-    @property
-    def dataset_hash(self) -> str:
-        return self.header["dataset"]["hash"]
-
-    @property
-    def repeat(self) -> int:
-        return self.header["repeat"]
-
-    @property
-    def started_at(self) -> datetime:
-        """含時區；以時間比較，不比字串（時區位移不同時字串順序不可靠）。"""
-        return datetime.fromisoformat(self.header["started_at"])
+        return self.header.model
 
     @property
     def expected_trials(self) -> int:
-        return self.header["dataset"]["cases"] * self.repeat
-
-
-def load_experiment(path: Path) -> Experiment:
-    """讀一個 experiment JSONL；第一行必須是 header。"""
-    lines = [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x]
-    if not lines or lines[0].get("kind") != "header":
-        raise ValueError(f"{path.name} 第一行不是 experiment header")
-    return Experiment(
-        path, lines[0], [x for x in lines[1:] if x.get("kind") == "trial"]
-    )
+        return self.header.dataset.cases * self.header.repeat
 
 
 def latest_per_model(experiments: list[Experiment]) -> list[Experiment]:
@@ -69,7 +45,7 @@ def latest_per_model(experiments: list[Experiment]) -> list[Experiment]:
     latest: dict[str, Experiment] = {}
     for exp in experiments:
         cur = latest.get(exp.model)
-        if cur is None or exp.started_at > cur.started_at:
+        if cur is None or exp.header.started_at > cur.header.started_at:
             latest[exp.model] = exp
     return [latest[m] for m in sorted(latest)]
 
@@ -80,52 +56,46 @@ def _ratio(n: int, total: int) -> str:
     return f"{round(100 * n / total)}% ({n}/{total})"
 
 
-def _pass_k(trials: list[dict]) -> str:
+def _pass_rate(trials: list[TrialRecord]) -> str:
+    return _ratio(sum(t.passed for t in trials), len(trials))
+
+
+def _pass_k(trials: list[TrialRecord]) -> str:
     """每題所有 trial 都 Pass 的題數比例。"""
     by_case: dict[str, list[bool]] = defaultdict(list)
     for t in trials:
-        by_case[t["case_id"]].append(t["pass"])
+        by_case[t.case_id].append(t.passed)
     return _ratio(sum(all(v) for v in by_case.values()), len(by_case))
 
 
-def _avg_tokens(trials: list[dict]) -> str:
+def _avg_tokens(trials: list[TrialRecord]) -> str:
     """gen + prompt tokens 的平均；沒有 token 數的 trial（例如出錯）不列入。"""
-    known = [
-        t["tokens"]["gen"] + t["tokens"]["prompt"]
-        for t in trials
-        if t["tokens"]["gen"] is not None and t["tokens"]["prompt"] is not None
-    ]
+    known = [t.tokens.total for t in trials if t.tokens.total is not None]
     return f"{round(sum(known) / len(known))}" if known else EMPTY
 
 
-def _avg_elapsed(trials: list[dict]) -> str:
+def _avg_elapsed(trials: list[TrialRecord]) -> str:
     if not trials:
         return EMPTY
-    return f"{sum(t['elapsed'] for t in trials) / len(trials):.1f}s"
+    return f"{sum(t.elapsed for t in trials) / len(trials):.1f}s"
 
 
 def _row(exp: Experiment) -> list[str]:
     trials = exp.trials
-    cats = [
-        _ratio(
-            sum(t["pass"] for t in trials if t["category"] == c),
-            sum(t["category"] == c for t in trials),
-        )
-        for c in CATEGORY_LABELS
-    ]
+    cats = [_pass_rate([t for t in trials if t.category == c]) for c in CATEGORY_LABELS]
     return [
         exp.model,
-        _ratio(sum(t["pass"] for t in trials), len(trials)),
+        _pass_rate(trials),
         _pass_k(trials),
         *cats,
         _avg_tokens(trials),
         _avg_elapsed(trials),
-        str(sum(t["reason"] == "error" for t in trials)),
+        str(sum(t.reason == "error" for t in trials)),
     ]
 
 
 def _pass_k_label(experiments: list[Experiment]) -> str:
-    repeats = {e.repeat for e in experiments}
+    repeats = {e.header.repeat for e in experiments}
     return f"pass^{repeats.pop()}" if len(repeats) == 1 else "pass^k"
 
 
@@ -141,16 +111,16 @@ def build_report(results_dir: Path, dataset_hash: str) -> Report | None:
     experiments: list[Experiment] = []
     for path in sorted(results_dir.glob("*.jsonl")):
         try:
-            experiments.append(load_experiment(path))
-        except (ValueError, KeyError, json.JSONDecodeError) as e:
+            experiments.append(Experiment(path, *read_experiment(path)))
+        except ValueError as e:
             warnings.append(f"略過無法讀取的 {path.name}：{e}")
 
     included: list[Experiment] = []
     for exp in latest_per_model(experiments):
-        if exp.dataset_hash != dataset_hash:
+        if exp.header.dataset.hash != dataset_hash:
             warnings.append(
                 f"排除 {exp.model}（{exp.path.name}）：dataset hash "
-                f"{exp.dataset_hash[:12]} 與目前的 {dataset_hash[:12]} 不同，請重跑"
+                f"{exp.header.dataset.hash[:12]} 與目前的 {dataset_hash[:12]} 不同，請重跑"
             )
         elif not exp.trials:
             warnings.append(f"排除 {exp.model}（{exp.path.name}）：沒有任何 trial")
@@ -189,11 +159,12 @@ def build_report(results_dir: Path, dataset_hash: str) -> Report | None:
         "",
     ]
     for exp in included:
-        git = exp.header.get("git") or {}
-        sha = (git.get("sha") or "?")[:7] + ("（dirty）" if git.get("dirty") else "")
+        git = exp.header.git
+        sha = (git.sha or "?")[:7] + ("（dirty）" if git.dirty else "")
+        started = exp.header.started_at.isoformat(timespec="seconds")
         lines.append(
-            f"- {exp.model}：`{exp.path.name}`，{exp.header['started_at']}，"
-            f"commit {sha}，每題 {exp.repeat} 個 trial"
+            f"- {exp.model}：`{exp.path.name}`，{started}，"
+            f"commit {sha}，每題 {exp.header.repeat} 個 trial"
         )
     if warnings:
         lines += ["", "## 注意", "", *(f"- {w}" for w in warnings)]

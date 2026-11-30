@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import asyncio
 import hashlib
-import json
 import re
 import subprocess
 import sys
@@ -17,7 +16,6 @@ from core import config as _cfg
 from core.models import REGISTRY, get_profile
 
 from .dataset import Dataset, fixture_dir, load_dataset
-from .report import build_report
 from .harness import (
     EvalSettings,
     ModelFactory,
@@ -26,6 +24,13 @@ from .harness import (
     pinned_config,
     run_trial,
 )
+from .records import (
+    DatasetInfo,
+    ExperimentHeader,
+    GitState,
+    append_record,
+)
+from .report import build_report
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_DATASET = Path(__file__).resolve().parent / "dataset.yaml"
@@ -57,11 +62,11 @@ def _git(*args: str) -> str | None:
     return out.stdout.strip()
 
 
-def git_state() -> dict:
+def git_state() -> GitState:
     """目前 commit 與是否有未 commit 的追蹤檔變更（未追蹤檔不算，dataset 變動由 hash 反映）。"""
     sha = _git("rev-parse", "HEAD")
     status = _git("status", "--porcelain", "--untracked-files=no")
-    return {"sha": sha, "dirty": bool(status) if status is not None else None}
+    return GitState(sha=sha, dirty=bool(status) if status is not None else None)
 
 
 def env_settings() -> dict:
@@ -74,11 +79,6 @@ def env_settings() -> dict:
     }
 
 
-def _append(path: Path, record: dict) -> None:
-    with path.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(record, ensure_ascii=False) + "\n")
-
-
 def _header(
     model: str,
     dataset_path: Path,
@@ -86,24 +86,21 @@ def _header(
     settings: EvalSettings,
     repeat: int,
     started: datetime,
-) -> dict:
-    return {
-        "kind": "header",
-        "model": model,
-        "profile": asdict(get_profile(model)),
-        "git": git_state(),
-        "dataset": {
-            "path": str(dataset_path),
-            "hash": dataset_hash(dataset_path, dataset),
-            "cases": len(dataset.cases),
-        },
-        "settings": asdict(settings),
-        # 沒有釘住、跟著 .env / 環境變數走的設定：只記錄，比較 experiment 時用來看差異
-        "env_settings": env_settings(),
-        "repeat": repeat,
-        # 微秒：同一模型連跑時 report 才分得出哪個 experiment 最新
-        "started_at": started.isoformat(timespec="microseconds"),
-    }
+) -> ExperimentHeader:
+    return ExperimentHeader(
+        model=model,
+        profile=asdict(get_profile(model)),
+        git=git_state(),
+        dataset=DatasetInfo(
+            path=str(dataset_path),
+            hash=dataset_hash(dataset_path, dataset),
+            cases=len(dataset.cases),
+        ),
+        settings=asdict(settings),
+        env_settings=env_settings(),
+        repeat=repeat,
+        started_at=started,
+    )
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -145,7 +142,7 @@ async def _run_experiment(
                 )
                 mark = "PASS" if result.passed else "FAIL"
                 print(f"[{mark}] {case.id} #{i} ({result.done.reason})", flush=True)
-                await asyncio.to_thread(_append, out_path, result.to_json())
+                await asyncio.to_thread(append_record, out_path, result.to_record())
                 results.append(result)
     return results
 
@@ -231,7 +228,7 @@ def _run(
     started = datetime.now().astimezone()
     path = _out_path(out_dir or DEFAULT_OUT_DIR, args.model, started)
     path.parent.mkdir(parents=True, exist_ok=True)
-    _append(
+    append_record(
         path, _header(args.model, dataset_path, data, settings, args.repeat, started)
     )
     results = asyncio.run(

@@ -72,7 +72,8 @@ mixins/             → ChatApp behaviour split into focused mixins (all inherit
   session.py        → SessionMixin: /cd, /compact, /cls, /resume, /model, /rename, /nickname, /reload-config, /init-config
   streaming.py      → StreamingMixin: _send worker, _turn_sink (shared by all turn consumers), TTS playback (run_in_executor thread)
 evals/              → eval harness（UI-independent like core/; evals/ruff.toml bans Textual / widgets / mixins）
-  cli.py            → `python -m evals run|report`; main(argv, *, model_factory, out_dir, dataset, report_path) — model_factory is the test seam
+  cli.py            → `python -m evals run|report`; `main(argv, …)` with an injected `model_factory` is the only test seam
+  records.py        → experiment JSONL format (ExperimentHeader / TrialRecord); `run` writes and `report` reads only through these
   harness.py        → run_trial: fresh Agent(cwd=sandbox, skills=False) + run_turn(persist="none"); EvalSettings pins max_tool_calls / num_ctx / think
   dataset.py        → dataset YAML schema (pydantic) + fixture lookup (evals/fixtures/<name>/)
   report.py         → `report`: latest experiment per model → Markdown 比較表; excludes other dataset hashes with a warning
