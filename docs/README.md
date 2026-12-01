@@ -2,6 +2,7 @@
 
 | 檔案 | 內容 |
 |------|------|
+| [tui.md](tui.md) | TUI 層（`app.py` / `widgets/` / `mixins/`）的版面、元件職責與寫法規則 |
 | [usage.md](usage.md) | 完整使用手冊：slash 指令、bash 執行、檔案樹、Session 管理、模型切換、MCP 整合 |
 | [mcp.md](mcp.md) | MCP 整合指南：設定方式、transport 類型、常用 server、自製 server |
 | [harness-architecture.md](harness-architecture.md) | Harness 架構：kai 的 Agent 基礎設施實作 |

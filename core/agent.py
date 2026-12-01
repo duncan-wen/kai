@@ -27,6 +27,7 @@ from .tools import (
     LIST_SKILLS_TOOL,
     OPEN_AGENT_TOOL,
     SEARCH_TOOL,
+    ToolResult,
     USE_SKILL_TOOL,
     bash_exec,
     dify_retrieve,
@@ -58,6 +59,8 @@ class Agent:
         history_file: "Path | None" = None,
         agent_dir: "Path | None" = None,
         system_prompt: str | None = None,
+        cwd: "Path | None" = None,
+        skills: bool = True,
     ):
         self.profile: ModelProfile = get_profile(model)
         self.history: list[dict] = []
@@ -65,11 +68,14 @@ class Agent:
         self.tools_map: dict = {
             "web_search": web_search,
             "fetch_urls": fetch_urls,
-            "bash_exec": bash_exec,
+            "bash_exec": self._bash_in_work_dir,
             "dify_retrieve": dify_retrieve,
-            "use_skill": use_skill,
-            "list_skills": list_skills,
         }
+        # skills：False 時不掃 skill 目錄（eval 用，避免本機 skills 改變 system prompt 與工具清單）
+        self._skills_enabled: bool = skills
+        if skills:
+            self.tools_map["use_skill"] = use_skill
+            self.tools_map["list_skills"] = list_skills
         self.datasets: list[
             str
         ] = []  # 此 agent 可查的 Dify KB ID 清單（空 = 不啟用 RAG）
@@ -93,8 +99,11 @@ class Agent:
         self.mcp_enabled: bool = True  # definition 的 mcp_servers 設為 {} 時為 False
         self._in_turn: bool = False  # turn 執行中（見 turn_scope）
         self._pending_model: str | None = None  # turn 中途要求換的模型，turn 結束後生效
-        # agent 專屬目錄（存 history.json / notes.md；None 表示用 cwd/.kai）
+        # agent 專屬目錄（存 history.json / notes.md；None 表示用 work_dir/.kai）
         self._agent_dir: "Path | None" = agent_dir
+        # 工作目錄：None 表示跟著 process cwd（TUI 的 /cd 會改它）；
+        # 指定時 {CWD}、notes 根目錄、bash_exec 都用它，不動 process cwd（eval 並行 trial 用）
+        self._cwd: "Path | None" = Path(cwd).resolve() if cwd else None
         self._history_file: Path = history_file or HISTORY_FILE
         # 固定 system prompt（agent factory 建立的 agent 用此代替通用重建邏輯）
         self._custom_system_prompt: str | None = system_prompt
@@ -123,7 +132,7 @@ class Agent:
         # include 先展開，被包含檔裡的 {AGENT_DIR}/{DATE} 等變數才能被接下來的 replace 處理到
         result = re.sub(r"\{\{include:([^}]+)\}\}", _do_include, prompt)
         result = result.replace("{AGENT_DIR}", agent_dir_str)
-        result = result.replace("{CWD}", os.getcwd())
+        result = result.replace("{CWD}", str(self.work_dir))
         result = result.replace("{DATE}", now)
         result = result.replace("{DIFY_DATASETS}", self._dify_table)
         return result
@@ -132,11 +141,9 @@ class Agent:
         """重建 history[0] system message（日期、cwd、MCP context 每次都可能變）。
         若有 _custom_system_prompt（agent factory 建立的 agent），直接使用，不走通用邏輯。
         """
-        skills_idx = skills_index_text()
+        skills_idx = skills_index_text() if self._skills_enabled else ""
         if self._custom_system_prompt is not None:
-            notes_root = (
-                self._agent_dir if self._agent_dir else Path(os.getcwd()) / ".kai"
-            )
+            notes_root = self._notes_root
             notes_path = notes_root / "notes.md"
             notes = (
                 notes_path.read_text(encoding="utf-8").strip()
@@ -170,9 +177,8 @@ class Agent:
             tool_names & {"read_file", "write_file", "list_directory"}
         )
         has_repomapper = bool(tool_names & {"repo_map", "search_identifiers"})
-        cwd = os.getcwd()
-        notes_root = self._agent_dir if self._agent_dir else Path(cwd) / ".kai"
-        notes_path = notes_root / "notes.md"
+        cwd = str(self.work_dir)
+        notes_path = self._notes_root / "notes.md"
         notes = (
             notes_path.read_text(encoding="utf-8").strip()
             if notes_path.exists()
@@ -331,7 +337,7 @@ class Agent:
                 tools.append(OPEN_AGENT_TOOL)
             if _cfg.DIFY_API_KEY and self.datasets:
                 tools.append(DIFY_RETRIEVE_TOOL)
-            if discover_skills():
+            if self._skills_enabled and discover_skills():
                 tools.extend([USE_SKILL_TOOL, LIST_SKILLS_TOOL])
         if self.mcp_client:
             tools.extend(self.mcp_client.tools)
@@ -396,8 +402,22 @@ class Agent:
 
     @property
     def agent_dir(self) -> "Path | None":
-        """agent 專屬目錄；main agent 為 None（用 cwd/.kai）。"""
+        """agent 專屬目錄；main agent 為 None（用 work_dir/.kai）。"""
         return self._agent_dir
+
+    async def _bash_in_work_dir(self, command: str, timeout: int = 0) -> ToolResult:
+        """bash_exec 在本 agent 的工作目錄執行（不開放模型改 cwd）；未指定時沿用 process cwd。"""
+        return await bash_exec(command, timeout=timeout, cwd=self._cwd)
+
+    @property
+    def _notes_root(self) -> Path:
+        """notes.md 所在目錄：agent 專屬目錄，否則為 work_dir/.kai。"""
+        return self._agent_dir if self._agent_dir else self.work_dir / ".kai"
+
+    @property
+    def work_dir(self) -> Path:
+        """工作目錄：建立時指定的 cwd，沒指定就是當下的 process cwd。"""
+        return self._cwd if self._cwd else Path(os.getcwd())  # noqa: TID251 — work_dir 唯一的 fallback
 
     @property
     def history_file(self) -> Path:
@@ -464,7 +484,7 @@ class Agent:
             self.history = system + rest
             logger.debug(f"歷史 rotate，保留 {len(rest)} 則")
 
-    def reset_history(self):
+    def reset_history(self) -> None:
         """切換工作目錄後清空並重新載入新 cwd 的 history.json。"""
         self.history = []
         self._rebuild_system_prompt()

@@ -3,10 +3,30 @@ import os
 import sys
 from pathlib import Path
 
-from dotenv import load_dotenv
+from dotenv import dotenv_values, find_dotenv
 from loguru import logger
 
-load_dotenv()
+# 啟動當下 shell 就有的變數。規則（啟動與 /reload-config 相同）：shell 優先於 .env
+_SHELL_ENV: frozenset[str] = frozenset(os.environ)
+
+
+def _load_dotenv(path: str | None = None) -> None:
+    """把 .env 套進 os.environ。
+
+    shell 啟動時就有的變數不覆蓋；其餘變數（含先前由 .env 載入的）一律以 .env 現值為準。
+    同一變數 shell 與 .env 的值不同時記 warning（只記名稱，不記值，避免金鑰進 log）。
+    """
+    for key, value in dotenv_values(path or find_dotenv()).items():
+        if value is None:
+            continue
+        if key in _SHELL_ENV:
+            if os.environ.get(key) != value:
+                logger.warning(f"{key} 在 shell 環境與 .env 的值不同，採用 shell 的值")
+            continue
+        os.environ[key] = value
+
+
+_load_dotenv()
 
 # kai 資料目錄（相對 cwd，跟著 os.chdir 變）
 KAI_DIR = Path(".kai")
@@ -61,7 +81,7 @@ def ensure_kai_dir() -> Path:
 
 def reload_env() -> None:
     """重新讀取 .env 並更新 module globals（支援 /reload-config 熱套用）。"""
-    load_dotenv(override=True)
+    _load_dotenv()
     _apply_env(globals())
 
 

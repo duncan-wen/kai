@@ -34,7 +34,13 @@ uv run ruff format .          # 格式（CI 會跑 --check）
 uv run pytest tests/          # 測試
 ```
 
-CI 會在每個 PR 跑這三項，全部通過才會合併。
+CI 會在每個 PR 跑這三項（另含 `uv run pyright evals`），全部通過才會合併。
+
+本機可裝 pre-commit hook，commit 前自動跑 lint、格式與 evals 型別檢查（設定在 `.pre-commit-config.yaml`）：
+
+```bash
+uvx pre-commit install
+```
 
 - 從 `main` 開分支，一個 PR 只做一件事；改動較大時建議先開 issue 討論方向
 - 修 bug 請附上能重現問題的測試；新功能請附測試

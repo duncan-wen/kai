@@ -26,6 +26,7 @@
 - **型別標注**：所有公開函式和方法都加 type hints；回傳值標注不可省略。
 - **async 優先**：I/O 操作（HTTP、subprocess、MCP）一律用 `async def`；blocking 呼叫透過 `asyncio.to_thread()` 隔離。
 - **資料類別**：純資料結構用 `@dataclass`（如 `ModelProfile`）；跨系統邊界輸入用 `pydantic.BaseModel` 驗證（如 `WebSearchArgs`）。
+- **持久化格式單一定義**：寫到磁碟、再由別處讀回的格式（JSONL、JSON），由一組 `pydantic.BaseModel` 定義，寫入與讀取都經過它（如 `evals/records.py`）；不用 dict 字面值寫、字串 key 讀。
 - **不要寫多餘的 fallback**：只在系統邊界（使用者輸入、外部 API）做驗證，內部呼叫信任型別標注。
 - **不寫明顯的 what 型註解**：只有非顯而易見的 why（特殊限制、繞過 bug）才加。
 

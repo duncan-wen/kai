@@ -1,0 +1,21 @@
+# 安裝：uvx pre-commit install（hook 跑 uv 環境裡的工具，版本與 CI 相同）
+# 全套測試約 30 秒，留給 CI；這裡只跑幾秒內完成的檢查
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run ruff check --force-exclude
+        language: system
+        types: [python]
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run ruff format --check --force-exclude
+        language: system
+        types: [python]
+      - id: pyright-evals
+        name: pyright evals
+        entry: uv run pyright evals
+        language: system
+        pass_filenames: false
+        files: ^evals/

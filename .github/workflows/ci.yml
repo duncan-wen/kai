@@ -19,5 +19,7 @@ jobs:
         run: uv run ruff check .
       - name: Format
         run: uv run ruff format --check .
+      - name: Typecheck（evals）
+        run: uv run pyright evals
       - name: Test
         run: uv run pytest tests/ -q

@@ -45,3 +45,6 @@ demo/out/
 .kai/*
 # 例外：專案層 skill 要跟團隊共享
 !.kai/skills/
+
+# eval experiment 結果（本地 JSONL；比較表另存 docs/eval/）
+evals/results/

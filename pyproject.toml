@@ -62,7 +62,12 @@ dev = [
     "ruff>=0.17.6",
     "textual-dev>=1.8.0",
     "pytest>=9.2.0",
+    "pyright>=1.1.414",
 ]
+
+[tool.pytest.ini_options]
+# 只收 tests/：evals/fixtures/ 裡的 test_*.py 是給模型看的資料，不是 kai 的測試
+testpaths = ["tests"]
 
 [tool.ruff.lint]
 # 固定用 ruff 0.15 的預設規則；0.17 起預設規則擴大（UP / B / SIM / RUF …），要採用另案處理
@@ -72,3 +77,5 @@ select = ["E4", "E7", "E9", "F"]
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
+# 指定 exclude 會取代預設值，所以把預設值一起寫；evals/fixtures 是 eval 給模型看的資料，不是 kai 的程式碼
+exclude = ["**/node_modules", "**/__pycache__", "**/.*", "evals/fixtures"]
